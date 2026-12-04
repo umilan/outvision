@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prototype</title>
+<style>
+  :root { --bg:#111214; --bar:#1b1c1f; --fg:#eceef1; --muted:#8b8f97; --line:#2b2d31; --accent:#f9282b; --clue:#f9282b; --clue-strong:#d91e22;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overflow:hidden; }
+  #stage { position:fixed; inset:48px 0 0 0; overflow:hidden; }
+  .frame { position:absolute; box-shadow:0 10px 40px rgba(0,0,0,.45); background:transparent; user-select:none; overflow:hidden; }
+  .scroller { position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; outline:none; scrollbar-width:thin; }
+  /* Stripes show parts of the page that were never on screen while recording. */
+  .page { position:relative; background:repeating-linear-gradient(135deg,rgba(249,40,43,.28) 0 10px,transparent 10px 22px); }
+  .slice { position:absolute; left:0; right:0; overflow:hidden; z-index:0; }
+  .slice img, .fixed img { display:block; pointer-events:none; max-width:none; }
+  .chrome { position:absolute; inset:0; z-index:2; pointer-events:none; }
+  .chrome .fixed, .chrome .hs { pointer-events:auto; }
+  .fixed { position:absolute; overflow:hidden; }
+  .hs { position:absolute; display:block; cursor:pointer; border-radius:3px; z-index:1; }
+  /* Magenta fill + ring + white halo: readable on light and dark screenshots. */
+  #stage.show .hs, #stage.hover .hs:hover, .frame.flash .hs { background:rgba(249,40,43,.22); outline:2px solid var(--clue);
+    box-shadow:0 0 0 4px rgba(255,255,255,.55), 0 0 14px 2px rgba(249,40,43,.55); }
+  #stage:not(.show) .frame.flash .hs { animation:flash .7s ease-out forwards; }
+  #stage.hover .frame.flash .hs:hover, #stage.hover .frame.flash .opt.link:hover { animation:none; }
+
+  /* Dropdown overlays (cropped screenshots) and redrawn native select menus */
+  .overlay { position:absolute; z-index:3; animation:ovIn .14s ease-out; }
+  .overlay img { width:100%; height:100%; display:block; pointer-events:none; }
+  .hs.ov-hs { z-index:4; }
+  .overlay.state { animation:fadeIn .2s ease-out; }
+  @keyframes fadeIn { from { opacity:0; } }
+  /* Swipe strips on carousels: small arrow so the edge reads as "next slide". */
+  .hs.swipe::after { content:''; position:absolute; top:50%; width:26px; height:26px; margin-top:-13px; border-radius:50%;
+    background:var(--clue) center/14px no-repeat; box-shadow:0 0 0 2px #fff, 0 2px 8px rgba(0,0,0,.35); opacity:.0; transition:opacity .15s; }
+  .hs.swipe.right::after { right:8px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 5l7 7-7 7' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  .hs.swipe.left::after { left:8px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M15 5l-7 7 7 7' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  .hs.swipe:hover::after, #stage.hover .hs.swipe:hover::after, #stage.show .hs.swipe::after, .frame.flash .hs.swipe::after { opacity:1; }
+  .chrome .overlay, .chrome .select-menu { pointer-events:auto; }
+  .select-menu { position:absolute; z-index:3; background:#fff; color:#1a1a1a; border-radius:6px; overflow:auto;
+    box-shadow:0 8px 28px rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.1); padding:4px 0; animation:ovIn .14s ease-out;
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .select-menu .opt { position:relative; white-space:nowrap; line-height:1.3; cursor:default; }
+  .select-menu .opt.sel::before { content:'✓'; position:absolute; left:.5em; }
+  .select-menu .opt.dis { color:#a0a0a0; }
+  .select-menu .opt.link { cursor:pointer; }
+  .select-menu .opt:hover:not(.dis) { background:#eef0f3; }
+  #stage.show .opt.link, #stage.hover .opt.link:hover { background:rgba(249,40,43,.22); box-shadow:inset 0 0 0 2px var(--clue); }
+  #stage:not(.show) .frame.flash .opt.link { animation:flashBg .7s ease-out forwards; }
+  @keyframes flashBg { 0%,40% { background:rgba(249,40,43,.22); box-shadow:inset 0 0 0 2px #f9282b; } 100% { background:transparent; box-shadow:none; } }
+  @keyframes ovIn { from { opacity:0; transform:translateY(-4px); } }
+  @keyframes flash { 0%,40% { opacity:1 } 100% { opacity:0 } }
+  .more { position:absolute; left:50%; z-index:4; width:38px; height:38px; margin-left:-19px; border-radius:50%;
+    border:2px solid #fff; background:var(--clue); color:#fff; display:grid; place-items:center;
+    cursor:pointer; box-shadow:0 0 0 1px rgba(0,0,0,.12), 0 4px 18px rgba(249,40,43,.55), 0 2px 6px rgba(0,0,0,.3); opacity:0; pointer-events:none;
+    transform:translateY(6px) scale(.9); transition:opacity .18s, transform .18s; padding:0; }
+  .more.up { transform:translateY(-6px) scale(.9); }
+  .more.on { opacity:1; pointer-events:auto; transform:none; }
+  .more:hover { background:var(--clue-strong); }
+
+  #bar { position:fixed; left:0; right:0; top:0; height:48px; z-index:6; background:var(--clue); color:#fff; box-shadow:0 2px 12px rgba(0,0,0,.3); display:flex; align-items:center; gap:12px; padding:0 12px; }
+  #bar .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:22%; }
+  #bar .url { color:rgba(255,255,255,.82); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0; }
+  #bar .nav { display:flex; align-items:center; gap:4px; }
+  #bar button { font:inherit; color:#fff; background:transparent; border:1px solid rgba(255,255,255,.5); border-radius:6px; height:30px; min-width:30px; padding:0 10px; cursor:pointer; }
+  #bar button:hover { background:rgba(255,255,255,.15); }
+  #bar button.on { background:#fff; border-color:#fff; color:var(--clue); }
+  /* Hotspot mode: segmented switch (Hidden / Hover / Always-On). */
+  #bar .seg-group { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+  #bar .seg-label { font-size:12px; color:rgba(255,255,255,.85); }
+  #bar .seg { display:flex; border:1px solid rgba(255,255,255,.5); border-radius:7px; padding:2px; gap:2px; }
+  #bar .seg button { border:0; height:24px; border-radius:5px; padding:0 9px; font-size:12px; }
+  #bar .seg button.on { background:#fff; color:var(--clue); font-weight:600; }
+  #counter { color:rgba(255,255,255,.85); min-width:64px; text-align:center; font-variant-numeric:tabular-nums; }
+
+  #overview { position:fixed; inset:48px 0 0 0; background:rgba(12,13,15,.97); overflow:auto; padding:24px; z-index:5; }
+  #overview[hidden] { display:none; }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:18px; max-width:1400px; margin:0 auto; }
+  .thumb { cursor:pointer; border-radius:8px; overflow:hidden; border:2px solid transparent; background:var(--bar); }
+  .thumb:hover { border-color:var(--line); }
+  .thumb.cur { border-color:var(--accent); }
+  .thumb img { width:100%; aspect-ratio:16/10; object-fit:cover; object-position:top; display:block; }
+  .thumb div { padding:6px 8px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .thumb b { color:var(--fg); margin-right:6px; }
+
+  @media (max-width:640px) { #bar .title, #bar .url { display:none; } #bar { justify-content:space-between; } }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="overview" hidden><div id="grid"></div></div>
+<div id="bar">
+  <div class="title" id="title"></div>
+  <div class="nav">
+    <button id="prev" title="Previous page (←)">‹</button>
+    <span id="counter"></span>
+    <button id="next" title="Next page (→)">›</button>
+  </div>
+  <div class="url" id="url"></div>
+  <div class="seg-group" title="Hotspot visibility (H to cycle)">
+    <span class="seg-label">Hotspot</span>
+    <div class="seg" id="hsSeg" role="radiogroup" aria-label="Hotspot">
+      <button data-mode="hidden" role="radio">Hidden</button>
+      <button data-mode="hover" role="radio">Hover</button>
+      <button data-mode="always" role="radio">Always-On</button>
+    </div>
+  </div>
+  <button id="ovBtn" title="All pages (G)">Screens</button>
+</div>
+<script>const DATA = "__PROTO_DATA__";</script>
+<script>
+(() => {
+  // ---------- data: screens are viewport slices; slices sharing `page` are stitched ----------
+  const screens = DATA.screens || [];
+  const byId = {};
+  const pages = [];
+  const pageByKey = {};
+  for (const s of screens) {
+    s.w = s.w || 1280; s.h = s.h || 800; s.sy = s.sy || 0; s.ft = s.ft || 0; s.fb = s.fb || 0;
+    s.scroll = s.scroll || {};
+    byId[s.id] = s;
+    if (s.kind) continue; // overlays (dropdowns, select menus) sit on top of a page
+    const key = s.page != null ? 'p' + s.page : 's' + s.id;
+    let p = pageByKey[key];
+    if (!p) { p = pageByKey[key] = { i: pages.length, slices: [], nav: {} }; pages.push(p); }
+    p.slices.push(s); s.p = p;
+  }
+  for (const p of pages) {
+    p.topSlice = p.slices.reduce((a, b) => (b.sy < a.sy ? b : a));
+    p.botSlice = p.slices.reduce((a, b) => (b.sy + b.h > a.sy + a.h ? b : a));
+    p.top = p.topSlice.sy;
+    p.vw = p.topSlice.w; p.vh = p.topSlice.h;
+    p.height = p.botSlice.sy + p.botSlice.h - p.top;
+    p.first = p.slices[0];
+  }
+  // Overlays belong to the page of their root (non-overlay) parent.
+  for (const s of screens) if (s.kind) {
+    let root = s, guard = 0;
+    while (root && root.kind && guard++ < 20) root = byId[root.parent];
+    if (!root || root.kind) { delete byId[s.id]; continue; }
+    s.root = root; s.p = root.p; s.hotspots = s.hotspots || [];
+  }
+  // Scroll links (nested scroll areas) between pages, plus their reverse.
+  const rev = { down: 'up', up: 'down' };
+  for (const s of screens) for (const [d, t] of Object.entries(s.kind ? {} : s.scroll)) {
+    const tp = byId[t] && byId[t].p;
+    if (!tp || tp === s.p) continue;
+    s.p.nav[d] = s.p.nav[d] || t;
+    tp.nav[rev[d]] = tp.nav[rev[d]] || s.id;
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage');
+  document.title = DATA.name || 'Prototype';
+  $('title').textContent = DATA.name || 'Prototype';
+  if (!screens.length) { stage.textContent = 'No screens in this prototype.'; return; }
+
+  let curPage = null, curScreen = null, view = null, animating = false;
+
+  function fit(p) {
+    const maxW = Math.min(stage.clientWidth - 24, p.vw);
+    const maxH = stage.clientHeight - 24;
+    let w = maxW, h = w * p.vh / p.vw;
+    if (h > maxH) { h = maxH; w = h * p.vw / p.vh; }
+    return { w, h, k: w / p.vw, left: (stage.clientWidth - w) / 2, top: (stage.clientHeight - h) / 2 };
+  }
+
+  function hotspot(h, k, s, top, parent, seen) {
+    if (!byId[h.target]) return;
+    const r = { l: h.x * s.w * k, t: top, w: h.w * s.w * k, h: h.h * s.h * k };
+    const sig = [Math.round(r.l), Math.round(r.t), Math.round(r.w), Math.round(r.h), h.target].join();
+    if (seen.has(sig)) return; seen.add(sig);
+    const a = document.createElement('a');
+    a.className = 'hs';
+    Object.assign(a.style, { left: r.l + 'px', top: r.t + 'px', width: r.w + 'px', height: r.h + 'px' });
+    if (h.label) a.title = h.label;
+    a.addEventListener('click', (e) => { e.stopPropagation(); go(h.target); });
+    parent.append(a);
+    r.el = a;
+    return r;
+  }
+
+  function shot(s, k) {
+    const img = new Image();
+    img.src = s.img; img.alt = ''; img.draggable = false;
+    img.style.width = s.w * k + 'px'; img.style.height = s.h * k + 'px';
+    return img;
+  }
+
+  function buildPage(p) {
+    const g = fit(p), k = g.k;
+    const frame = document.createElement('div');
+    frame.className = 'frame';
+    Object.assign(frame.style, { left: g.left + 'px', top: g.top + 'px', width: g.w + 'px', height: g.h + 'px' });
+    const scroller = document.createElement('div');
+    scroller.className = 'scroller'; scroller.tabIndex = -1;
+    const page = document.createElement('div');
+    page.className = 'page';
+    page.style.height = p.height * k + 'px';
+
+    const t = p.topSlice, b = p.botSlice;
+    const fl = t.fl || 0, fr = t.fr || 0;
+
+    // Slices: only the scrolling area of each screenshot (fixed bars and side
+    // areas cropped off); later captures paint over earlier ones.
+    const seen = new Set();
+    const pageHs = []; // hotspots that scroll with the page
+    for (const s of p.slices) {
+      const div = document.createElement('div');
+      div.className = 'slice';
+      const sl = s.fl || 0, sr = s.fr || 0;
+      // Whole pixels, so slice edges don't anti-alias into visible seams.
+      // Trim 1px more next to fixed bars: scaling blends their edge into the neighbouring row.
+      const top = Math.round((s.sy - p.top + s.ft + (s.ft ? 1 : 0)) * k);
+      const bottom = Math.round((s.sy - p.top + s.h - s.fb - (s.fb ? 1 : 0)) * k);
+      const left = Math.round(sl * k), right = Math.round((s.w - sr) * k);
+      Object.assign(div.style, { top: top + 'px', height: Math.max(0, bottom - top) + 'px', left: left + 'px', width: Math.max(0, right - left) + 'px' });
+      const img = shot(s, k);
+      img.style.marginTop = Math.round((s.sy - p.top) * k) - top + 'px';
+      img.style.marginLeft = -left + 'px';
+      div.append(img);
+      page.append(div);
+    }
+    scroller.append(page);
+    frame.append(scroller);
+
+    // Fixed areas (header, footer, sidebars, scrollbar) drawn once, on top of the
+    // scrolling content, from the topmost (and for the footer, bottommost) screenshot.
+    const chrome = document.createElement('div');
+    chrome.className = 'chrome';
+    const area = (s, x, y, w, h) => {
+      if (w <= 0 || h <= 0) return;
+      const d = document.createElement('div');
+      d.className = 'fixed';
+      Object.assign(d.style, { left: x * k + 'px', top: y * k + 'px', width: w * k + 'px', height: h * k + 'px' });
+      const img = shot(s, k);
+      img.style.marginLeft = -x * k + 'px'; img.style.marginTop = -y * k + 'px';
+      d.append(img);
+      chrome.append(d);
+    };
+    area(t, 0, 0, t.w, t.ft);                                   // top bar
+    area(b, 0, b.h - b.fb, b.w, b.fb);                          // bottom bar
+    area(t, 0, t.ft, fl, t.h - t.ft - t.fb);                    // left column
+    area(t, t.w - fr, t.ft, fr, t.h - t.ft - t.fb);             // right column
+    frame.append(chrome);
+
+    for (const s of p.slices) for (const h of s.hotspots || []) {
+      const y = h.y * s.h, cy = y + h.h * s.h / 2, cx = (h.x + h.w / 2) * s.w;
+      const inFixed = cy < s.ft || cy > s.h - s.fb || cx < (s.fl || 0) || cx > s.w - (s.fr || 0);
+      const r = inFixed ? hotspot(h, k, s, y * k, chrome, seen) : hotspot(h, k, s, (s.sy - p.top + y) * k, page, seen);
+      if (r && !inFixed) pageHs.push(r);
+      if (r && h.swipe) r.el.classList.add('swipe', h.swipe);
+    }
+
+    // Wheel over a fixed area still scrolls the page, like on the real site.
+    chrome.addEventListener('wheel', (e) => { if (!e.ctrlKey) scroller.scrollBy(e.deltaX, e.deltaY); }, { passive: true });
+
+    // "More to click" arrows: shown after a click that misses every hotspot,
+    // when some hotspots are scrolled out of view.
+    const topH = t.ft * k, botH = b.fb * k;
+    const arrows = {};
+    for (const dir of ['up', 'down']) {
+      const btn = document.createElement('button');
+      btn.className = 'more ' + dir;
+      btn.innerHTML = dir === 'down'
+        ? '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      btn.style[dir === 'down' ? 'bottom' : 'top'] = (dir === 'down' ? botH : topH) + 14 + 'px';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const list = offscreen()[dir];
+        if (!list.length) return hideArrows();
+        // Nearest one in that direction, centred in the view.
+        const r = dir === 'down' ? list[0] : list[list.length - 1];
+        const visH = scroller.clientHeight - topH - botH;
+        scroller.scrollTo({ top: r.t + r.h / 2 - topH - visH / 2, behavior: 'smooth' });
+        hideArrows();
+        setTimeout(flash, 450);
+      });
+      frame.append(btn);
+      arrows[dir] = btn;
+    }
+    function offscreen() {
+      const vTop = scroller.scrollTop + topH, vBot = scroller.scrollTop + scroller.clientHeight - botH;
+      const sorted = pageHs.slice().sort((a, b2) => a.t - b2.t);
+      return {
+        up: sorted.filter((r) => r.t + r.h <= vTop + 4),
+        down: sorted.filter((r) => r.t >= vBot - 4),
+      };
+    }
+    let hideTimer;
+    function hideArrows() { for (const d in arrows) arrows[d].classList.remove('on'); }
+    function showArrows() {
+      const off = offscreen();
+      for (const d in arrows) {
+        const n = off[d].length;
+        arrows[d].classList.toggle('on', n > 0);
+        arrows[d].title = `${n} clickable area${n === 1 ? '' : 's'} ${d === 'down' ? 'below' : 'above'}`;
+      }
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hideArrows, 4000);
+    }
+    // Hide an arrow once nothing is left in its direction.
+    scroller.addEventListener('scroll', () => {
+      const off = offscreen();
+      for (const d in arrows) if (!off[d].length) arrows[d].classList.remove('on');
+    }, { passive: true });
+
+    function flash() { frame.classList.remove('flash'); void frame.offsetWidth; frame.classList.add('flash'); }
+    const v = { frame, scroller, k, p, page, chrome, overlayEls: [] };
+    frame.addEventListener('click', (e) => {
+      // Click outside an open dropdown closes it, like on the real page.
+      // Carousel states ('state') stay: they are part of the page.
+      const isDrop = (s) => s && (s.kind === 'overlay' || s.kind === 'select');
+      if (isDrop(curScreen) && !e.target.closest('.overlay.drop,.select-menu')) {
+        let back = curScreen;
+        while (isDrop(back)) back = byId[back.parent];
+        if (back) {
+          closeOverlays(v);
+          curScreen = back;
+          if (back.kind) openOverlay(back);
+          history.pushState({ id: back.id }, '', '#' + back.id);
+        }
+        return;
+      }
+      flash(); showArrows();
+    });
+    return v;
+  }
+
+  // ---------- overlays ----------
+  function closeOverlays(v) {
+    v.overlayEls.forEach((el) => el.remove());
+    v.overlayEls = [];
+  }
+
+  // Open an overlay and the overlays it was opened from (submenus).
+  function openOverlay(s) {
+    closeOverlays(view);
+    const chain = [];
+    for (let o = s; o && o.kind; o = byId[o.parent]) chain.unshift(o);
+    chain.forEach(renderOverlay);
+  }
+
+  function renderOverlay(o) {
+    const v = view, k = v.k, fixed = !!o.fixed;
+    const host = fixed ? v.chrome : v.page;
+    const oy = fixed ? 0 : o.sy - v.p.top; // viewport y -> host y
+    const add = (el) => { host.append(el); v.overlayEls.push(el); };
+    if (o.kind === 'select') add(selectMenu(o, oy, k));
+    else {
+      const box = document.createElement('div');
+      box.className = 'overlay' + (o.kind === 'state' ? ' state' : ' drop');
+      Object.assign(box.style, {
+        left: o.rect.x * k + 'px', top: (oy + o.rect.y) * k + 'px', width: o.rect.w * k + 'px', height: o.rect.h * k + 'px',
+      });
+      const img = new Image(); img.src = o.img; img.alt = ''; img.draggable = false;
+      box.append(img);
+      add(box);
+    }
+    const seen = new Set();
+    for (const h of o.hotspots) {
+      if (h.opt != null) continue; // select options are handled by the menu
+      const r = hotspot(h, k, o, (oy + h.y * o.h) * k, host, seen);
+      if (r) { r.el.classList.add('ov-hs'); v.overlayEls.push(r.el); if (h.swipe) r.el.classList.add('swipe', h.swipe); }
+    }
+  }
+
+  // Native <select>: screenshots can't show its list, so draw one from the recorded options.
+  function selectMenu(o, oy, k) {
+    const r = o.rect, fs = o.fontSize || 14, opts = o.options || [];
+    const itemH = fs * 1.3 + fs * 0.6;
+    const menuH = Math.min(opts.length * itemH + 8, 320);
+    let top = r.y + r.h + 2;
+    if (top + menuH > o.h && r.y - menuH - 2 > 0) top = r.y - menuH - 2; // flip above
+    const m = document.createElement('div');
+    m.className = 'select-menu';
+    Object.assign(m.style, {
+      left: r.x * k + 'px', top: (oy + top) * k + 'px', minWidth: r.w * k + 'px',
+      maxHeight: menuH * k + 'px', fontSize: fs * k + 'px',
+    });
+    opts.forEach((opt, i) => {
+      const d = document.createElement('div');
+      d.className = 'opt' + (opt.sel ? ' sel' : '') + (opt.dis ? ' dis' : '');
+      d.textContent = opt.t;
+      d.style.padding = `${fs * 0.3 * k}px ${fs * 0.9 * k}px ${fs * 0.3 * k}px ${fs * 1.7 * k}px`;
+      const link = o.hotspots.find((h) => h.opt === i && byId[h.target]);
+      if (link) {
+        d.classList.add('link');
+        d.title = opt.t;
+        d.addEventListener('click', (e) => { e.stopPropagation(); go(link.target); });
+      }
+      m.append(d);
+    });
+    requestAnimationFrame(() => {
+      const sel = m.querySelector('.sel');
+      if (sel) m.scrollTop = sel.offsetTop - m.clientHeight / 2;
+    });
+    return m;
+  }
+
+  function overlayInView(s, v) {
+    if (s.fixed) return true;
+    const sc = v.scroller, top = (s.sy - v.p.top + s.rect.y) * v.k, bottom = top + s.rect.h * v.k;
+    return top >= sc.scrollTop && bottom <= sc.scrollTop + sc.clientHeight;
+  }
+
+  const yOf = (s, v) => (s.sy - s.p.top) * v.k;
+
+  function go(id, push = true) {
+    const s = byId[id];
+    if (!s || animating) return;
+    const p = s.p;
+    curScreen = s;
+    if (push) history.pushState({ id }, '', '#' + id);
+    if (view && p === curPage) {
+      closeOverlays(view);
+      if (!s.kind || !overlayInView(s, view)) view.scroller.scrollTo({ top: yOf(s, view), behavior: 'smooth' });
+    } else show(p, s, 'fade');
+    if (s.kind) openOverlay(s);
+  }
+
+  function show(p, s, anim) {
+    const old = view;
+    view = buildPage(p);
+    curPage = p;
+    stage.append(view.frame);
+    view.scroller.scrollTop = yOf(s, view);
+    view.scroller.focus({ preventScroll: true });
+    update();
+    preload(p);
+    if (!old) return;
+    animating = true;
+    let finished = false;
+    const done = () => { if (finished) return; finished = true; old.frame.remove(); animating = false; };
+    const slide = anim === 'down' || anim === 'up';
+    const duration = slide ? 380 : 180;
+    if (slide) {
+      const k = anim === 'down' ? 1 : -1;
+      const opts = { duration, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' };
+      old.frame.animate([{ transform: 'translateY(0)' }, { transform: `translateY(${-k * 100}%)`, opacity: 0.4 }], opts);
+      view.frame.animate([{ transform: `translateY(${k * 100}%)` }, { transform: 'translateY(0)' }], opts).onfinish = done;
+    } else {
+      view.frame.animate([{ opacity: 0 }, { opacity: 1 }], { duration }).onfinish = done;
+    }
+    setTimeout(done, duration + 60); // in case animations are throttled (background tab)
+  }
+
+  function preload(p) {
+    const ids = [...p.slices.flatMap((s) => (s.hotspots || []).map((h) => h.target)), ...Object.values(p.nav)];
+    ids.forEach((id) => { if (byId[id]) new Image().src = byId[id].img; });
+  }
+
+  function update() {
+    $('counter').textContent = `${curPage.i + 1} / ${pages.length}`;
+    const s = curPage.first;
+    $('url').textContent = s.title ? `${s.title} — ${s.url}` : s.url;
+    $('url').title = s.url;
+    document.querySelectorAll('.thumb').forEach((t) => t.classList.toggle('cur', +t.dataset.i === curPage.i));
+  }
+
+  const step = (d) => { const p = pages[curPage.i + d]; if (p) go(p.first.id); };
+
+  // Scrolling: native inside a stitched page; at its ends, follow a scroll link if there is one.
+  const atEnd = (dir) => {
+    const sc = view.scroller;
+    return dir === 'down' ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2 : sc.scrollTop <= 1;
+  };
+  function navScroll(dir) {
+    const t = curPage.nav[dir];
+    if (!t || animating) return false;
+    const s = byId[t];
+    curScreen = s;
+    history.pushState({ id: t }, '', '#' + t);
+    show(s.p, s, dir);
+    return true;
+  }
+  function keyScroll(dir, amount) {
+    if (!atEnd(dir)) view.scroller.scrollBy({ top: (dir === 'down' ? 1 : -1) * amount, behavior: 'smooth' });
+    else navScroll(dir);
+  }
+
+  // Overview grid (one card per page)
+  pages.forEach((p) => {
+    const t = document.createElement('div');
+    t.className = 'thumb'; t.dataset.i = p.i;
+    t.innerHTML = '<img loading="lazy" alt=""><div><b></b><span></span></div>';
+    t.querySelector('img').src = p.topSlice.img;
+    t.querySelector('b').textContent = p.i + 1;
+    t.querySelector('span').textContent = p.first.title || p.first.url;
+    t.onclick = () => { toggleOverview(false); go(p.first.id); };
+    $('grid').append(t);
+  });
+  function toggleOverview(force) {
+    const ov = $('overview');
+    ov.hidden = force === undefined ? !ov.hidden : !force;
+    $('ovBtn').classList.toggle('on', !ov.hidden);
+  }
+  const HS_MODES = ['hidden', 'hover', 'always'];
+  let hsMode = 'hidden';
+  try { if (HS_MODES.includes(localStorage.outVisionHs)) hsMode = localStorage.outVisionHs; } catch (e) {}
+  function setHsMode(m) {
+    hsMode = m;
+    stage.classList.toggle('show', m === 'always');
+    stage.classList.toggle('hover', m === 'hover');
+    for (const b of $('hsSeg').children) {
+      const on = b.dataset.mode === m;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on);
+    }
+    try { localStorage.outVisionHs = m; } catch (e) {}
+  }
+  function cycleHotspots() { setHsMode(HS_MODES[(HS_MODES.indexOf(hsMode) + 1) % HS_MODES.length]); }
+  setHsMode(hsMode);
+
+  $('prev').onclick = () => step(-1);
+  $('next').onclick = () => step(1);
+  $('ovBtn').onclick = () => toggleOverview();
+  $('hsSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) setHsMode(b.dataset.mode); };
+
+  addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key, vh = view.scroller.clientHeight;
+    if (k === 'ArrowRight') step(1);
+    else if (k === 'ArrowLeft') step(-1);
+    else if (k === 'ArrowDown') keyScroll('down', 80);
+    else if (k === 'ArrowUp') keyScroll('up', 80);
+    else if (k === 'PageDown' || (k === ' ' && !e.shiftKey)) keyScroll('down', vh * 0.85);
+    else if (k === 'PageUp' || (k === ' ' && e.shiftKey)) keyScroll('up', vh * 0.85);
+    else if (k === 'Home') view.scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    else if (k === 'End') view.scroller.scrollTo({ top: view.scroller.scrollHeight, behavior: 'smooth' });
+    else if (k === 'h' || k === 'H') cycleHotspots();
+    else if (k === 'g' || k === 'G') toggleOverview();
+    else if (k === 'Escape') toggleOverview(false);
+    else return;
+    e.preventDefault();
+  });
+
+  // Wheel past the end of a page follows a scroll link (one gesture = one step).
+  let acc = 0, quietUntilIdle = false, idleTimer = null;
+  stage.addEventListener('wheel', (e) => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { quietUntilIdle = false; acc = 0; }, 220);
+    const dir = e.deltaY > 0 ? 'down' : 'up';
+    if (!curPage.nav[dir] || !atEnd(dir)) { acc = 0; return; } // native scrolling
+    e.preventDefault();
+    if (quietUntilIdle || animating) return;
+    acc += e.deltaY;
+    if (Math.abs(acc) > 40) { acc = 0; if (navScroll(dir)) quietUntilIdle = true; }
+  }, { passive: false });
+
+  let touchY = null;
+  stage.addEventListener('touchstart', (e) => { touchY = e.touches[0].clientY; }, { passive: true });
+  stage.addEventListener('touchend', (e) => {
+    if (touchY === null) return;
+    const dy = touchY - e.changedTouches[0].clientY;
+    touchY = null;
+    const dir = dy > 0 ? 'down' : 'up';
+    if (Math.abs(dy) > 50 && atEnd(dir)) navScroll(dir);
+  });
+
+  addEventListener('resize', () => {
+    if (!view) return;
+    const frac = view.scroller.scrollTop / view.k;
+    view.frame.remove();
+    view = buildPage(curPage);
+    stage.append(view.frame);
+    view.scroller.scrollTop = frac * view.k;
+    if (curScreen && curScreen.kind) openOverlay(curScreen);
+  });
+  addEventListener('popstate', () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    go(byId[id] ? id : screens[0].id, false);
+  });
+
+  const startId = decodeURIComponent(location.hash.slice(1));
+  go(byId[startId] ? startId : screens[0].id, false);
+  history.replaceState({ id: curScreen.id }, '', '#' + curScreen.id);
+})();
+</script>
+</body>
+</html>

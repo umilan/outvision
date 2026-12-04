@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#1a1a1a; --muted:#6b6b6b; --line:#e4e4e4; --rec:#f9282b; --rec-hover:#d91e22; --pause:#f59e0b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c1c1e; --fg:#f2f2f2; --muted:#9a9a9a; --line:#38383c; } }
+  body { margin:0; width:300px; font:13px/1.4 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { padding:14px; display:flex; flex-direction:column; gap:10px; }
+  h1 { font-size:14px; margin:0; display:flex; align-items:center; gap:8px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); }
+  .dot.rec { background:var(--rec); animation:pulse 1.2s infinite; }
+  .dot.paused { background:var(--pause); }
+  @keyframes pulse { 50% { opacity:.35 } }
+  .meta { color:var(--muted); }
+  .row { display:flex; gap:8px; }
+  .row button { flex:1; }
+  button { font:inherit; padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--fg);
+    cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+  button:hover { background:color-mix(in srgb, var(--fg) 7%, transparent); }
+  button.primary { background:var(--rec); border-color:var(--rec); color:#fff; font-weight:600; }
+  button.primary:hover { background:var(--rec-hover); }
+  button[hidden] { display:none; }
+  .row button.secondary { flex:0 1 auto; }
+  /* Discard: neutral until armed, then red outline asking for a second click. */
+  button.armed { border-color:var(--rec); color:var(--rec); font-weight:600; }
+  .ico { width:12px; height:12px; flex:none; }
+  .hint { font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1><span class="dot" id="dot"></span><span id="status">Not recording</span></h1>
+  <div class="meta" id="count">0 screens</div>
+  <div class="row">
+    <button class="primary" id="main"></button>
+    <button id="pause" class="secondary" hidden></button>
+    <button id="discard" class="secondary" hidden title="Delete everything recorded and start over"></button>
+  </div>
+  <button id="editor">Review &amp; export…</button>
+  <div class="hint">Shortcut: Alt+Shift+R. Clicks and scrolls in this tab are captured.</div>
+</div>
+<script src="popup.js"></script>
+</body>
+</html>

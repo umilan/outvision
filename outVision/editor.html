@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>outVision – review &amp; export</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f6f7; --card:#fff; --fg:#1a1a1a; --muted:#6b6b6b; --line:#e2e2e4; --accent:#f9282b; --danger:#f9282b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141416; --card:#1e1f22; --fg:#eee; --muted:#9a9a9a; --line:#303136; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,-apple-system,sans-serif; }
+  /* Solid red top bar (same red as the record button); white content on it. */
+  header { position:sticky; top:0; z-index:2; background:var(--accent); color:#fff; box-shadow:0 2px 12px rgba(0,0,0,.25); padding:14px 24px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font:600 16px system-ui; margin:0; }
+  header .meta { color:rgba(255,255,255,.85); }
+  header button { background:transparent; border-color:rgba(255,255,255,.55); color:#fff; }
+  header button:hover:not(:disabled) { background:rgba(255,255,255,.15); }
+  header button.primary { background:#fff; border-color:#fff; color:var(--accent); }
+  header button.primary:hover:not(:disabled) { background:#ffe9e9; }
+  header button.danger { color:#fff; }
+  .spacer { flex:1; }
+  .meta { color:var(--muted); }
+  button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.danger { color:var(--danger); }
+  button:disabled { opacity:.5; cursor:default; }
+  main { padding:24px; display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+  .shot { position:relative; aspect-ratio:16/10; background:#0002; overflow:hidden; }
+  .shot img { width:100%; height:100%; object-fit:fill; display:block; }
+  .shot .hs { position:absolute; outline:2px solid #f9282b; background:rgba(249,40,43,.22); box-shadow:0 0 0 3px rgba(255,255,255,.5); border-radius:2px; }
+  .shot.crop { background:repeating-linear-gradient(135deg,rgba(249,40,43,.28) 0 8px,transparent 8px 18px); }
+  .shot.options { aspect-ratio:auto; max-height:220px; overflow:auto; padding:8px 10px; font-size:12px; display:flex; flex-direction:column; gap:2px; }
+  .shot.options .linked { color:#f9282b; font-weight:600; }
+  .shot .pending { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); }
+  .info { padding:10px 12px; display:flex; flex-direction:column; gap:4px; font-size:12px; }
+  .info .t { font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .info .p { color:var(--accent); }
+  .info .u { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row { display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .row .links { flex:1; color:var(--muted); }
+  .row button { padding:4px 10px; font-size:12px; }
+  /* Export dialog: name + format picker (segmented switch, like the player's Hotspot switch). */
+  dialog { border:0; border-radius:14px; padding:0; width:min(440px,calc(100vw - 32px)); background:var(--card); color:var(--fg); box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  dialog form { padding:22px; display:flex; flex-direction:column; gap:16px; }
+  dialog h2 { margin:0; font-size:17px; }
+  dialog label.f { display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--muted); }
+  dialog input[type=text] { font:15px system-ui; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  dialog input[type=text]:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:transparent; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:9px; padding:3px; gap:3px; background:var(--bg); }
+  .seg label { flex:1; position:relative; }
+  .seg input { position:absolute; opacity:0; inset:0; margin:0; }
+  .seg span { display:block; text-align:center; padding:7px 6px; border-radius:6px; font-size:13px; font-weight:500; color:var(--fg); cursor:pointer; }
+  .seg input:checked + span { background:var(--accent); color:#fff; font-weight:600; }
+  .seg input:focus-visible + span { outline:2px solid var(--accent); outline-offset:1px; }
+  .seg input:disabled + span { color:var(--muted); opacity:.55; cursor:not-allowed; }
+  .seg small { display:block; font-size:10px; font-weight:400; opacity:.8; }
+  dialog .hint { font-size:12px; color:var(--muted); margin:-6px 0 0; }
+  dialog .check { display:flex; align-items:center; gap:8px; font-size:13px; margin-top:-6px; }
+  dialog .check[hidden] { display:none; }
+  dialog .check input { accent-color:var(--accent); }
+  dialog .progress { margin-right:auto; align-self:center; font-size:12px; color:var(--muted); }
+  dialog .actions { display:flex; justify-content:flex-end; gap:8px; }
+  .empty { grid-column:1/-1; text-align:center; color:var(--muted); padding:80px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Review &amp; export</h1>
+  <span class="meta" id="count"></span>
+  <span class="spacer"></span>
+  <button class="danger" id="clear">Clear all</button>
+  <button id="preview">Preview</button>
+  <button class="primary" id="export">Export…</button>
+</header>
+<main id="list"></main>
+<dialog id="exportDlg">
+  <form method="dialog" id="exportForm">
+    <h2>Export prototype</h2>
+    <label class="f">Name
+      <input type="text" id="name" placeholder="Prototype" autocomplete="off" required>
+    </label>
+    <div class="f-group">
+      <label class="f" style="margin-bottom:6px">Format</label>
+      <div class="seg" role="radiogroup" aria-label="Format">
+        <label><input type="radio" name="fmt" value="html" checked><span>HTML</span></label>
+        <label><input type="radio" name="fmt" value="pdf"><span>PDF</span></label>
+        <label title="Coming soon"><input type="radio" name="fmt" value="pptx" disabled><span>PowerPoint<small>soon</small></span></label>
+        <label title="Coming soon"><input type="radio" name="fmt" value="png" disabled><span>Images<small>soon</small></span></label>
+      </div>
+    </div>
+    <p class="hint" id="fmtHint"></p>
+    <label class="check" id="markRow" hidden><input type="checkbox" id="markLinks" checked> Outline clickable areas in red</label>
+    <div class="actions">
+      <button type="button" id="cancelExport">Cancel</button>
+      <span class="progress" id="progress" hidden></span>
+      <button type="submit" class="primary" id="doExport">Export</button>
+    </div>
+  </form>
+</dialog>
+<script src="pdf.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>
