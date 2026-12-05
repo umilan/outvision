@@ -85,7 +85,7 @@ async function render() {
       : s.kind === 'overlay'
         ? `Page ${pageNo[s.id]} · dropdown over #${index[s.parent] ?? '?'}`
         : s.kind === 'state'
-          ? `Page ${pageNo[s.id]} · carousel state after #${index[s.parent] ?? '?'}`
+          ? `Page ${pageNo[s.id]} · state change after #${index[s.parent] ?? '?'}`
         : `Page ${pageNo[s.id]} · scrolled ${s.sy || 0}px` + (s.ft || s.fb ? ` · fixed bars ${s.ft || 0}/${s.fb || 0}px` : '');
     info.querySelector('.u').textContent = s.url;
     info.querySelector('.links').textContent = links.join('  ') || 'no links';
@@ -112,8 +112,10 @@ async function buildData() {
 async function buildHtml() {
   const data = await buildData();
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
-  const tpl = await (await fetch(chrome.runtime.getURL('player.html'))).text();
-  return { html: tpl.replace('"__PROTO_DATA__"', () => json), name: data.name };
+  const [tpl, pdfJs] = await Promise.all(['player.html', 'pdf.js'].map(async (f) => (await fetch(chrome.runtime.getURL(f))).text()));
+  // The player embeds the PDF writer, so its own Export button can make PDFs too.
+  const html = tpl.replace('"__PROTO_DATA__"', () => json).replace('/*__PDF_JS__*/', () => pdfJs);
+  return { html, name: data.name };
 }
 
 const slug = (s) => (s || 'prototype').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'prototype';

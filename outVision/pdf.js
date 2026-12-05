@@ -335,7 +335,7 @@
     for (const e of entries) {
       const label = e.type === 'page'
         ? `${++n}. ${e.p.topSlice.title || e.p.topSlice.url || 'Page'}`
-        : `${n}. ${e.o.kind === 'select' ? 'Select menu' : e.o.kind === 'state' ? 'Carousel state' : 'Dropdown'}`;
+        : `${n}. ${e.o.kind === 'select' ? 'Select menu' : e.o.kind === 'state' ? 'State change' : 'Dropdown'}`;
       items.push({ id: pdf.reserve(), label, e });
     }
     items.forEach((it, i) => {

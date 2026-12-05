@@ -19,7 +19,7 @@
   header button.danger { color:#fff; }
   .spacer { flex:1; }
   .meta { color:var(--muted); }
-  button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+  button { font:inherit; padding:8px 16px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
   button.danger { color:var(--danger); }
   button:disabled { opacity:.5; cursor:default; }
@@ -45,12 +45,12 @@
   dialog form { padding:22px; display:flex; flex-direction:column; gap:16px; }
   dialog h2 { margin:0; font-size:17px; }
   dialog label.f { display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--muted); }
-  dialog input[type=text] { font:15px system-ui; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  dialog input[type=text] { font:15px system-ui; padding:9px 13px; border:1px solid var(--line); border-radius:999px; background:var(--bg); color:var(--fg); }
   dialog input[type=text]:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:transparent; }
-  .seg { display:flex; border:1px solid var(--line); border-radius:9px; padding:3px; gap:3px; background:var(--bg); }
+  .seg { display:flex; border:1px solid var(--line); border-radius:999px; padding:3px; gap:3px; background:var(--bg); }
   .seg label { flex:1; position:relative; }
   .seg input { position:absolute; opacity:0; inset:0; margin:0; }
-  .seg span { display:block; text-align:center; padding:7px 6px; border-radius:6px; font-size:13px; font-weight:500; color:var(--fg); cursor:pointer; }
+  .seg span { display:block; text-align:center; padding:7px 6px; border-radius:999px; line-height:1.2; font-size:13px; font-weight:500; color:var(--fg); cursor:pointer; }
   .seg input:checked + span { background:var(--accent); color:#fff; font-weight:600; }
   .seg input:focus-visible + span { outline:2px solid var(--accent); outline-offset:1px; }
   .seg input:disabled + span { color:var(--muted); opacity:.55; cursor:not-allowed; }

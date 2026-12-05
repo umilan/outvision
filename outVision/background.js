@@ -15,6 +15,8 @@
 //   s:<id>     – screen { id, page, img, url, title, w, h, sy, ft, fb, fl, fr, hotspots[], scroll{up,down},
 //                          kind?, parent?, rect?, fixed?, options?, fontSize? }
 
+importScripts('diff.js'); // outVisionDiff: before/after click comparison
+
 const MIN_CAPTURE_GAP = 600; // captureVisibleTab is limited to ~2 calls/sec
 const SETTLE_DELAY = 900;    // wait after a click before capturing the result
 
@@ -22,6 +24,8 @@ let chain = Promise.resolve();
 const run = (fn) => (chain = chain.then(fn).catch((e) => console.warn('[outVision]', e)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let lastCapture = 0;
+// Full (uncropped) screenshot taken right before the last click, for the before/after diff.
+let lastPre = null;
 
 const DEFAULT_STATE = { recording: false, tabId: null, currentId: null, order: [], seq: 0, pageSeq: 0, vw: 1280, vh: 800, dpr: 1, name: 'Prototype' };
 
@@ -281,6 +285,7 @@ async function onPre(st) {
   if (sc.kind === 'select') { sc = await leaveSelect(st, sc); await setState(st); }
   const cap = await capture(st.tabId);
   if (!cap) return;
+  lastPre = { id: sc.id, img: cap.img, m: cap.m, url: cap.url };
   await applyCapture(sc, cap, st);
   await putScreen(sc);
 }
@@ -315,6 +320,7 @@ async function onClick(st, msg) {
 
   const next = newScreen(st, null);
   next.from = cur.id; // becomes the overlay's parent if this click opens a dropdown
+  next.click = msg.rect; // clicked element (viewport fractions), for the before/after diff
   cur.hotspots.push({ ...msg.rect, target: next.id, label: msg.label || '' });
   await putScreen(cur);
   await putScreen(next);
@@ -389,10 +395,65 @@ async function settle(id) {
     if (!sc || sc.img) return;
     const cap = await capture(st.tabId);
     if (!cap) return;
+    await applyDiff(sc, await diffWithPre(sc, cap));
     await applyCapture(sc, cap, st);
     await putScreen(sc);
     await pushCoverage(st);
   });
+}
+
+// Compare the result of a click with the screenshot taken right before it.
+// Only when nothing else moved: same document, same scroll position, same size.
+async function diffWithPre(sc, cap) {
+  const pre = lastPre;
+  if (!sc.from || !pre || pre.id !== sc.from || !pre.m || !cap.m) return null;
+  if (!sameDoc(pre.url, cap.url) || pre.m.sy !== cap.m.sy || pre.m.vw !== cap.m.vw || pre.m.vh !== cap.m.vh) return null;
+  const vw = cap.m.vw, vh = cap.m.vh, c = sc.click;
+  const click = c ? { x: c.x * vw, y: c.y * vh, w: c.w * vw, h: c.h * vh } : null;
+  try {
+    const d = await outVisionDiff.diffShots(pre.img, cap.img, vw, vh, click);
+    d.vw = vw; d.vh = vh;
+    return d;
+  } catch (e) {
+    console.warn('[outVision] diff failed', e);
+    return null;
+  }
+}
+
+// Store only what the click changed:
+// - dropdown found by the page's DOM: widen its crop to everything that changed around it
+//   (shadows, the opened trigger, submenus);
+// - nothing found by the DOM but a part of the screen changed: a dropdown next to the click
+//   becomes an overlay, any other partial change (tab panel, toggle, accordion…) a 'state'
+//   crop that stays on the page;
+// - (almost) the whole screen changed: a normal new screen.
+async function applyDiff(sc, d) {
+  if (!d || d.kind === 'none' || d.kind === 'full' || !d.rect) return;
+  const r = d.rect;
+  if (sc.kind === 'overlay' && sc.rect) {
+    const q = sc.rect;
+    const gap = Math.max(0, r.x - (q.x + q.w), q.x - (r.x + r.w), r.y - (q.y + q.h), q.y - (r.y + r.h));
+    if (gap > 48) return; // the change is somewhere else: trust the DOM
+    const x = Math.min(q.x, r.x), y = Math.min(q.y, r.y);
+    sc.rect = padRect({ x, y, w: Math.max(q.x + q.w, r.x + r.w) - x, h: Math.max(q.y + q.h, r.y + r.h) - y }, d.vw, d.vh, 4);
+    return;
+  }
+  if (sc.kind) return;
+  const parent = await getScreen(sc.from);
+  if (!parent) return;
+  if (d.kind === 'overlay') {
+    // Pixels say "dropdown-like"; the page says whether it floats above the content.
+    const st = await getState();
+    const pr = await chrome.tabs.sendMessage(st.tabId, { q: 'probe', rect: r }, { frameId: 0 }).catch(() => null);
+    if (pr && pr.floating === false) d.kind = 'state';
+  }
+  sc.kind = d.kind;
+  sc.parent = parent.id;
+  sc.page = parent.page;
+  sc.sy = parent.sy;
+  sc.fixed = false;
+  sc.rect = padRect(r, d.vw, d.vh, d.kind === 'overlay' ? 12 : 4);
+  sc.byDiff = true;
 }
 
 async function waitTabComplete(tabId, timeout) {

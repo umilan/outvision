@@ -315,9 +315,21 @@
     const g = { bands: null };
 
     const CSS = `
-      .stripes > div { position:fixed; background:
-        repeating-linear-gradient(135deg, rgba(249,40,43,.34) 0 10px, rgba(249,40,43,.06) 10px 22px);
-        box-shadow: inset 0 0 0 1px rgba(249,40,43,.35); }
+      /* Not-yet-captured parts: marching red stripes (no border, no glow) with the reason on top.
+         30px tiles hold exactly two stripe periods at 135deg, so the march is seamless;
+         fixed attachment + a negative delay keep re-created stripes in step. */
+      .stripes > div { position:fixed; overflow:hidden; display:grid; place-items:center;
+        background: repeating-linear-gradient(135deg, rgba(249,40,43,.42) 0 9.5px, rgba(249,40,43,.07) 9.5px 21.2132px) 0 0 / 30px 30px fixed;
+        animation: march 1.1s linear infinite; animation-delay: var(--d1, 0ms); }
+      @keyframes march { to { background-position: 30px 0; } }
+      @media (prefers-reduced-motion: reduce) { .stripes > div { animation:none; } }
+      .stripes .why { display:flex; flex-direction:column; align-items:center; gap:3px; text-align:center; max-width:80%;
+        font:600 15px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif; color:#fff; padding:10px 18px; border-radius:16px;
+        background:rgba(22,22,26,.84); box-shadow:0 4px 18px rgba(0,0,0,.3); }
+      .stripes .why small { font-weight:400; font-size:12.5px; color:rgba(255,255,255,.78); }
+      .stripes .why.slow b { color:#ff8a8c; }
+      .stripes > .small .why { flex-direction:row; gap:8px; padding:6px 14px; border-radius:999px; font-size:13px; }
+      .stripes > .small .why small { font-size:12px; }
       .map { position:fixed; right:6px; top:50%; transform:translateY(-50%); width:8px; border-radius:4px; overflow:visible;
         background: repeating-linear-gradient(135deg, rgba(249,40,43,.5) 0 3px, rgba(20,20,22,.45) 3px 6px);
         box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.3); }
@@ -374,13 +386,31 @@
       const sameUrl = !cov.url || cov.url.split('#')[0] === location.href.split('#')[0];
       const missing = cov.pending || !sameUrl ? [[sy + top, sy + bottom]] : gaps(sy + top, sy + bottom, cov.ranges);
 
+      // Why it's red, shown on the stripes themselves.
+      const why = cov.pending || !sameUrl ? ['Capturing this page…', 'Hold still for a moment', 'hold']
+        : Date.now() < fastUntil ? ['Scrolling too fast', 'Slow down – this part isn’t captured', 'slow']
+        : scrolling ? ['Not captured yet', 'Pause here briefly', 'hold']
+        : ['Not captured yet', 'Hold still – capturing…', 'hold'];
+
       // stripes over the missing parts of the viewport
       stripesEl.textContent = '';
       let missingPx = 0;
       for (const [a, b] of missing) {
         missingPx += b - a;
         const d = document.createElement('div');
+        if (b - a >= 40) {
+          const w = document.createElement('div');
+          w.className = 'why ' + why[2];
+          const t1 = document.createElement('b'), t2 = document.createElement('small');
+          t1.textContent = why[0]; t2.textContent = why[1];
+          w.append(t1, t2);
+          d.append(w);
+        }
+        if (b - a < 110) d.className = 'small';
         Object.assign(d.style, { left: r.left + 'px', width: (r.right - r.left) + 'px', top: (a - sy) + 'px', height: (b - a) + 'px' });
+        // Stripes are re-created on every update: start their animations mid-cycle, in step with the clock.
+        const now = performance.now();
+        d.style.setProperty('--d1', -(now % 1100) + 'ms');
         stripesEl.append(d);
       }
       const missingFrac = missingPx / Math.max(1, bottom - top);
@@ -451,6 +481,33 @@
     };
   })();
 
+  // Is the region the before/after diff found a floating layer (dropdown, popover)
+  // or part of the page itself (tab panel, toggle)? Looks at what's on top there.
+  function probeFloating(rect) {
+    const vw = innerWidth, vh = innerHeight, area = rect.w * rect.h;
+    const pts = [[.5, .5], [.25, .3], [.75, .3], [.25, .7], [.75, .7]];
+    let votes = 0, seen = 0;
+    for (const [fx, fy] of pts) {
+      const x = rect.x + rect.w * fx, y = rect.y + rect.h * fy;
+      if (x < 0 || y < 0 || x >= vw || y >= vh) continue;
+      let el = document.elementFromPoint(x, y);
+      if (!el || el === document.documentElement || el === document.body) continue;
+      seen++;
+      for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+        if (n.matches && n.matches(POPUP_SEL) || n.hasAttribute && n.hasAttribute('popover')) { votes++; break; }
+        const cs = getComputedStyle(n);
+        if (cs.position === 'fixed' || cs.position === 'absolute') {
+          // A positioned box about the size of the change (not a full-page wrapper).
+          const r = n.getBoundingClientRect();
+          const ix = Math.max(0, Math.min(r.right, rect.x + rect.w) - Math.max(r.left, rect.x));
+          const iy = Math.max(0, Math.min(r.bottom, rect.y + rect.h) - Math.max(r.top, rect.y));
+          if (r.width * r.height < vw * vh * 0.8 && ix * iy >= area * 0.3) { votes++; break; }
+        }
+      }
+    }
+    return { floating: seen ? votes / seen >= 0.5 : null };
+  }
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || !msg.q) return;
     if (msg.q === 'measure') {
@@ -463,6 +520,7 @@
       return true;
     }
     if (msg.q === 'show') guide.show();
+    if (msg.q === 'probe') { sendResponse(probeFloating(msg.rect)); return; }
     if (msg.q === 'coverage') guide.setCoverage(msg);
   });
 

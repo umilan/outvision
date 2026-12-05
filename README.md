@@ -24,6 +24,10 @@ InVision-style HTML prototype you can host anywhere.
    - **Dropdowns, menus and popovers** – when a click opens one, only the dropdown is cropped out
      of the screenshot and shown as an overlay on the same page (not a whole new screen).
      Clicking outside it in the prototype closes it; items you clicked are hotspots on it.
+     Found two ways: the page's DOM (menus, listboxes, popovers…) and a **before/after diff** – the
+     screen right before the click is compared with the result, and only the part that changed is
+     stored. A change next to the click that floats above the page becomes a dropdown; any other
+     partial change (tab panel, toggle, accordion item) becomes an in-place state on the same page.
    - **Native `<select>` lists** – Chrome draws these outside the page, so screenshots can't see
      them. The options are recorded and redrawn as a menu; the option you chose links onward.
    - **Carousels / sliders** – clicking a carousel's arrows or dots saves just the carousel as a new
@@ -57,21 +61,26 @@ The export is a single self-contained `.html` file (screenshots embedded). Renam
 
 ## Using the prototype
 
+The top bar works like a browser: back / forward / home (first page), the recorded page's URL with the page counter,
+**Hints** (Hidden / Hover / Always-On; a dropdown in narrow windows), **Screens** (grid of all pages) and **Export** (download the
+prototype again as HTML or PDF, under any name – works in the preview and in hosted copies).
+
 | Action | Result |
 | --- | --- |
 | Click a hotspot | Go to the linked screen |
 | Click anywhere else | Briefly flash all hotspots; if some are scrolled out of view, a round ↑/↓ arrow appears – click it to scroll to the nearest one |
 | Mouse wheel / swipe / ↑ ↓ / Space | Scroll the stitched page (past its end: follow a nested-scroll link) |
-| ← → | Previous / next page in recording order |
-| `H` | Cycle hotspot visibility: Hidden → Hover → Always-On |
+| ← → (keys or bar arrows) | Previous / next page in recording order |
+| `H` | Cycle Hints: Hidden → Hover → Always-On |
 | `G` | Grid of all screens |
 | Browser back | Previous screen (each screen has a `#id` URL) |
 
 ## Notes and limits
 
 - Only the parts of a page you actually scrolled past are captured. If you scroll very fast,
-  parts you skipped show as red stripes. Scroll at a normal pace, with short pauses.
-- Each click starts a new page, even when the URL stays the same (dropdowns, modals, tabs).
+  parts you skipped show as moving red stripes with the reason written on them. Scroll at a normal pace, with short pauses.
+- A click that changes (almost) the whole screen starts a new page, even when the URL stays the same
+  (modals with a backdrop, SPA route changes). Smaller changes are stored as crops on the same page.
 - Chrome allows about 2 screenshots per second, so very fast click sequences may skip a frame.
 - Only the top frame is watched: clicks inside iframes aren't recorded.
 - `chrome://` pages and the Chrome Web Store can't be captured.
